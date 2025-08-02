@@ -1,0 +1,43 @@
+"""
+Package tasks and scripts for Nexus Forge development.
+"""
+
+[tool.uv]
+dev-dependencies = [
+    "pytest>=7.4.0",
+    "pytest-asyncio>=0.21.1",
+    "pytest-cov>=4.1.0",
+    "black>=23.9.1",
+    "isort>=5.12.0",
+    "flake8>=6.0.0",
+    "mypy>=1.5.1",
+    "pre-commit>=3.4.0"
+]
+
+[tool.uv.scripts]
+# Development
+dev = "python main.py"
+setup = "python setup_dev.py"
+
+# Testing
+test = "pytest"
+test-cov = "pytest --cov=nexus_forge --cov-report=html"
+test-watch = "pytest -f"
+
+# Code quality
+format = ["black .", "isort ."]
+lint = ["flake8 nexus_forge", "mypy nexus_forge"]
+check = ["isort --check-diff .", "black --check .", "flake8 nexus_forge"]
+
+# Docker
+docker-build = "docker build -f docker/Dockerfile -t nexus-forge ."
+docker-run = "docker run -p 8000:8000 nexus-forge"
+docker-compose = "docker-compose -f docker/docker-compose.yml up --build"
+
+# Knowledge Graph
+kg-init = "python -c 'from nexus_forge.knowledge_graph import kg_manager; kg_manager.initialize_schema()'"
+kg-summary = "python -c 'from nexus_forge.knowledge_graph import kg_manager; import json; print(json.dumps(kg_manager.get_world_summary(), indent=2))'"
+
+# API
+api-docs = "echo 'API Documentation: http://localhost:8000/docs'"
+api-test = "curl http://localhost:8000/health"

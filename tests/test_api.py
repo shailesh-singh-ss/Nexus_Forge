@@ -1,0 +1,34 @@
+"""
+Test the main API endpoints.
+"""
+import pytest
+from fastapi.testclient import TestClient
+
+def test_root_endpoint(client: TestClient):
+    """Test the root endpoint."""
+    response = client.get("/")
+    assert response.status_code == 200
+    data = response.json()
+    assert "message" in data
+    assert "Nexus Forge" in data["message"]
+
+def test_health_endpoint(client: TestClient):
+    """Test the health check endpoint."""
+    response = client.get("/health")
+    assert response.status_code == 200
+    data = response.json()
+    assert "status" in data
+    assert "timestamp" in data
+
+def test_openapi_docs(client: TestClient):
+    """Test that OpenAPI docs are accessible."""
+    response = client.get("/docs")
+    assert response.status_code == 200
+
+def test_openapi_json(client: TestClient):
+    """Test that OpenAPI JSON is accessible."""
+    response = client.get("/api/v1/openapi.json")
+    assert response.status_code == 200
+    data = response.json()
+    assert "openapi" in data
+    assert "info" in data

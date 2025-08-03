@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     ANTHROPIC_API_KEY: SecretStr 
     GOOGLE_API_KEY: SecretStr
     GROQ_API_KEY: SecretStr
+    GEMINI_API_KEY: str
 
     # Image Generation
     FIREWORKS_API_KEY: str

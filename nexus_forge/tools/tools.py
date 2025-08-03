@@ -6,13 +6,18 @@ import logging
 import requests
 from typing import Dict, List, Any, Optional
 from datetime import datetime
+import base64
 
 from langchain.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from pydantic import BaseModel, Field
+import google.genai as genai
+from google.genai import types
 
 from nexus_forge.knowledge_graph import kg_manager
 from nexus_forge.models import KGNode, KGRelationship, NodeType, RelationType
 from nexus_forge.config import settings
+
 
 logger = logging.getLogger(__name__)
 
@@ -41,12 +46,12 @@ class WebSearchInput(BaseModel):
     query: str = Field(description="Search query")
     num_results: int = Field(default=5, description="Number of results to return")
 
-
+# checked: OK
 class KnowledgeGraphQueryTool(BaseTool):
     """Tool for querying the knowledge graph."""
-    
-    name = "knowledge_graph_query"
-    description = """
+
+    name: str = "knowledge_graph_query"
+    description: str = """
     Execute Cypher queries against the Neo4j knowledge graph to retrieve information.
     Use this tool to search for existing entities, relationships, and validate consistency.
     
@@ -55,7 +60,7 @@ class KnowledgeGraphQueryTool(BaseTool):
     - MATCH (c:Character)-[r:MEMBER_OF]->(f:Faction) RETURN c.name, f.name
     - MATCH (l:Location) WHERE l.climate = 'desert' RETURN l.name
     """
-    args_schema = KnowledgeGraphQueryInput
+    args_schema: Optional[ArgsSchema] = KnowledgeGraphQueryInput
     
     def _run(self, query: str, parameters: Optional[Dict[str, Any]] = None) -> str:
         """Execute the query and return results as JSON string."""
@@ -66,20 +71,20 @@ class KnowledgeGraphQueryTool(BaseTool):
             logger.error(f"Knowledge graph query failed: {e}")
             return f"Error executing query: {str(e)}"
 
-
+# checked: OK
 class KnowledgeGraphWriteTool(BaseTool):
     """Tool for writing to the knowledge graph."""
-    
-    name = "knowledge_graph_write"
-    description = """
+
+    name: str = "knowledge_graph_write"
+    description: str = """
     Create new nodes and relationships in the knowledge graph.
     Use this tool to add new entities and connections to the world model.
     
     Nodes should have: label (Character/Faction/Location/Event/Item/Concept), name, and properties.
     Relationships should have: start_node, end_node, relationship_type, and properties.
     """
-    args_schema = KnowledgeGraphWriteInput
-    
+    args_schema: Optional[ArgsSchema] = KnowledgeGraphWriteInput
+
     def _run(self, nodes: List[Dict[str, Any]], relationships: List[Dict[str, Any]]) -> str:
         """Create nodes and relationships."""
         try:
@@ -129,87 +134,160 @@ class KnowledgeGraphWriteTool(BaseTool):
             return f"Error writing to knowledge graph: {str(e)}"
 
 
+# checked: OK
 class ImageGenerationTool(BaseTool):
-    """Tool for generating images using external API."""
+    """Tool for generating images using Google Gemini AI."""
     
-    name = "generate_image"
-    description = """
-    Generate images from text descriptions using AI image generation.
+    name: str = "gemini_generate_image"
+    description: str = """
+    Generate images from text descriptions using Google Gemini 2.0 Flash Preview Image Generation.
     Use this tool to create concept art, character portraits, location visuals, etc.
     
     Provide detailed prompts for best results.
     """
-    args_schema = ImageGenerationInput
-    
+    args_schema: Optional[ArgsSchema] = ImageGenerationInput
+
     def _run(self, prompt: str, style: str = "fantasy concept art", size: str = "1024x1024") -> str:
-        """Generate an image and return the URL."""
+        """Generate an image using Gemini and return the result."""
         try:
-            # Using a placeholder for image generation - replace with actual API
-            # For demonstration, we'll simulate the response
+            
+            # Configure Gemini with API key from settings
+            client = genai.Client(api_key=settings.GEMINI_API_KEY)
+            
+            # Combine prompt with style
             full_prompt = f"{prompt}, {style}, high quality, detailed"
             
-            # In a real implementation, you would call an actual image generation API here
-            # For example, using Fireworks AI or Stable Diffusion API
+            # Generate the image
+            response = client.models.generate_content(
+                model= 'gemini-2.0-flash-preview-image-generation',
+                contents=full_prompt,
+                config=types.GenerateContentConfig(
+                    response_modalities=['TEXT', 'IMAGE'],
+                    candidate_count=1,
+                    temperature=1,
+                )
+            )
             
-            # Simulated response
-            image_url = f"https://example.com/generated_image_{hash(full_prompt)}.png"
+            # Extract image data from response
+            if response.candidates and len(response.candidates) > 0:
+                candidate = response.candidates[0]
+                if hasattr(candidate, 'content') and candidate.content and hasattr(candidate.content, 'parts') and candidate.content.parts:
+                    text_part = ""
+                    image_base64 = None
+                    mime_type = None
+                    
+                    for part in candidate.content.parts:
+                        if part.text is not None:
+                            text_part = part.text
+                        
+                        if part.inline_data is not None and part.inline_data.data is not None:
+                            # Convert binary data to base64 string
+                            image_bytes = part.inline_data.data
+                            image_base64 = base64.b64encode(image_bytes).decode('utf-8')
+                            mime_type = part.inline_data.mime_type
+                    
+                    if image_base64:
+                        logger.info(f"Generated image using Gemini for prompt: {prompt}")
+                        
+                        return json.dumps({
+                            "success": True,
+                            "prompt": full_prompt,
+                            "text": text_part,
+                            "image_url": f"data:{mime_type};base64,{image_base64}",
+                            "message": "Image generated successfully"
+                        })
             
-            logger.info(f"Generated image for prompt: {prompt}")
             return json.dumps({
-                "image_url": image_url,
-                "prompt": full_prompt,
-                "size": size,
-                "success": True
+                "success": False,
+                "error": "No image generated by Gemini",
+                "prompt": full_prompt
             })
             
         except Exception as e:
-            logger.error(f"Image generation failed: {e}")
-            return f"Error generating image: {str(e)}"
+            logger.error(f"Gemini image generation failed: {e}")
+            return json.dumps({
+                "success": False,
+                "error": str(e),
+                "prompt": prompt
+            })
 
-
+# checked: OK 
 class WebSearchTool(BaseTool):
     """Tool for web search using SerpAPI."""
-    
-    name = "web_search"
-    description = """
+
+    name: str = "web_search"
+    description: str = """
     Search the web for information to inspire world-building or fact-check details.
     Use this tool to research real-world inspiration, historical events, mythologies, etc.
     """
-    args_schema = WebSearchInput
-    
+    args_schema: Optional[ArgsSchema] = WebSearchInput
+
     def _run(self, query: str, num_results: int = 5) -> str:
         """Perform web search and return results."""
         try:
-            # Placeholder for web search - replace with actual SerpAPI implementation
-            # In a real implementation, you would use the SerpAPI
+            if not hasattr(settings, 'SERPAPI_KEY') or not settings.SERPAPI_KEY:
+                return json.dumps({
+                    "success": False,
+                    "error": "SerpAPI key not configured",
+                    "query": query
+                })
             
-            # Simulated search results
-            results = [
-                {
-                    "title": f"Search result {i+1} for '{query}'",
-                    "snippet": f"This is a snippet of information related to {query}...",
-                    "url": f"https://example.com/result_{i+1}"
-                }
-                for i in range(num_results)
-            ]
+            # SerpAPI search parameters
+            search_params = {
+                "q": query,
+                "engine": "google",
+                "api_key": settings.SERPAPI_KEY,
+                "num": min(num_results, 5),  # Limit to 5 results max
+                "safe": "active"  # Enable safe search
+            }
             
-            logger.info(f"Performed web search for: {query}")
+            # Make request to SerpAPI
+            response = requests.get("https://serpapi.com/search", params=search_params)
+            response.raise_for_status()
+            
+            search_data = response.json()
+            
+            # Extract organic results
+            organic_results = search_data.get("organic_results", [])
+            
+            results = []
+            for result in organic_results[:num_results]:
+                results.append({
+                    "title": result.get("title", ""),
+                    "snippet": result.get("snippet", ""),
+                    "url": result.get("link", ""),
+                    "position": result.get("position", 0)
+                })
+            
+            logger.info(f"Performed web search for: {query}, found {len(results)} results")
             return json.dumps({
                 "query": query,
                 "results": results,
+                "total_found": len(organic_results),
                 "success": True
             }, indent=2)
             
+        except requests.exceptions.RequestException as e:
+            logger.error(f"SerpAPI request failed: {e}")
+            return json.dumps({
+                "success": False,
+                "error": f"API request failed: {str(e)}",
+                "query": query
+            })
         except Exception as e:
             logger.error(f"Web search failed: {e}")
-            return f"Error performing web search: {str(e)}"
+            return json.dumps({
+                "success": False,
+                "error": str(e),
+                "query": query
+            })
 
 
 class ConsistencyCheckTool(BaseTool):
     """Tool for checking consistency against existing world rules."""
-    
-    name = "consistency_check"
-    description = """
+
+    name: str = "consistency_check"
+    description: str = """
     Check if a proposed action or entity conflicts with existing world rules and relationships.
     Use this tool before making changes to ensure narrative consistency.
     """
@@ -269,3 +347,11 @@ class ConsistencyCheckTool(BaseTool):
             return f"Error checking consistency: {str(e)}"
 
 
+
+
+if __name__ == "__main__":
+    # Example usage of the tools
+    consistency = ConsistencyCheckTool()
+    result = consistency._run(entity_name="Gandalf", proposed_action="ally with Saruman")
+    print("Consistency Check Result:")
+    print(result)

@@ -22,6 +22,8 @@ RUN pip install uv
 
 # Copy dependency files
 COPY pyproject.toml ./
+COPY uv.lock ./
+COPY README.md ./
 
 # Install Python dependencies
 RUN uv sync --frozen
